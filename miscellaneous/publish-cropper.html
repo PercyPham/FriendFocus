@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Publish Cropper — 1280×800</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f0f2f5; color: #1c1e21; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.hint { margin: 0 0 16px; color: #65676b; font-size: 14px; }
+  #drop {
+    border: 2px dashed #1877f2; border-radius: 12px; background: #fff;
+    padding: 48px; text-align: center; cursor: pointer; font-size: 16px; color: #1877f2;
+  }
+  #drop.over { background: #e7f3ff; }
+  #results { display: grid; gap: 20px; margin-top: 24px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .card img { width: 100%; max-width: 640px; display: block; border: 1px solid #ddd; }
+  .meta { font-size: 13px; color: #65676b; margin: 8px 0; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  a.btn {
+    background: #1877f2; color: #fff; text-decoration: none; padding: 8px 14px;
+    border-radius: 6px; font-weight: 600; font-size: 14px;
+  }
+  label { font-size: 13px; color: #65676b; }
+</style>
+</head>
+<body>
+<h1>Publish Cropper</h1>
+<p class="hint">Drop images (e.g. 1920×1440). Each is scaled to cover 1280×800 (1920×1440 → 1280×960), then the top and bottom are cropped. Output is a PNG.</p>
+
+<div id="drop">Drop images here, or click to choose</div>
+<input id="file" type="file" accept="image/*" multiple hidden />
+<div id="results"></div>
+
+<script>
+  const OUT_W = 1280;
+  const OUT_H = 800;
+
+  const drop = document.getElementById('drop');
+  const fileInput = document.getElementById('file');
+  const results = document.getElementById('results');
+
+  drop.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    handleFiles(e.dataTransfer.files);
+  });
+
+  function handleFiles(files) {
+    [...files].filter(f => f.type.startsWith('image/')).forEach(processFile);
+  }
+
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  function render(img, verticalPos) {
+    const scale = Math.max(OUT_W / img.naturalWidth, OUT_H / img.naturalHeight);
+    const scaledW = Math.round(img.naturalWidth * scale);
+    const scaledH = Math.round(img.naturalHeight * scale);
+
+    const scaled = document.createElement('canvas');
+    scaled.width = scaledW;
+    scaled.height = scaledH;
+    const sctx = scaled.getContext('2d');
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(img, 0, 0, scaledW, scaledH);
+
+    const offsetX = Math.round((scaledW - OUT_W) / 2);
+    const offsetY = Math.round((scaledH - OUT_H) * verticalPos);
+
+    const out = document.createElement('canvas');
+    out.width = OUT_W;
+    out.height = OUT_H;
+    out.getContext('2d').drawImage(scaled, offsetX, offsetY, OUT_W, OUT_H, 0, 0, OUT_W, OUT_H);
+    return { canvas: out, scaledW, scaledH, offsetY };
+  }
+
+  async function processFile(file) {
+    const img = await loadImage(file);
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <strong></strong>
+      <div class="meta"></div>
+      <img alt="preview" />
+      <div class="row" style="margin-top:12px">
+        <label>Crop position: top <input type="range" min="0" max="100" value="50" /> bottom</label>
+        <a class="btn" download>Download 1280×800 PNG</a>
+      </div>`;
+    card.querySelector('strong').textContent = file.name;
+    results.prepend(card);
+
+    const meta = card.querySelector('.meta');
+    const preview = card.querySelector('img');
+    const slider = card.querySelector('input');
+    const link = card.querySelector('a');
+    link.download = `${baseName}-1280x800.png`;
+
+    const update = () => {
+      const { canvas, scaledW, scaledH, offsetY } = render(img, slider.value / 100);
+      const cropBottom = scaledH - OUT_H - offsetY;
+      meta.textContent = `${img.naturalWidth}×${img.naturalHeight} → scaled ${scaledW}×${scaledH} → cropped top ${offsetY}px, bottom ${cropBottom}px → ${OUT_W}×${OUT_H}`;
+      canvas.toBlob(blob => {
+        if (link.href) URL.revokeObjectURL(link.href);
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        preview.src = url;
+      }, 'image/png');
+    };
+
+    slider.addEventListener('input', update);
+    update();
+  }
+</script>
+</body>
+</html>
