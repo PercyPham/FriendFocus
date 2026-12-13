@@ -112,6 +112,15 @@ src/
 
     This will create a production-ready build in the `dist` directory and a zip file in the `release` directory.
 
+## Cross-File Gotchas
+
+- **No lint or test tooling exists.** The only check is `pnpm build` (`tsc -b && vite build`); run it to type-check. `@/` aliases `src/`.
+- **Adding an RPC message:** add the entry to `MessageContract` **and** to `MESSAGE_TYPES` in `src/common/background_contract/contract.ts` (compile-time `satisfies` checks keep them in sync), then register a handler in `src/background/service_worker.ts` via `onMessage`. `setupMessageListener()` throws at startup if any type lacks a handler.
+- **Adding a content script:** register it in `manifest.config.ts` (URL `matches` patterns are per-script; only `newsfeed` runs on all of `facebook.com`). Version comes from `package.json`.
+- **Newsfeed content script** runs in the isolated world; `newsfeed/page_hook.js` is injected into the page's main world (listed in `web_accessible_resources`) to wrap `history.pushState/replaceState` and signal SPA navigation back via `window.postMessage` (`FB_CHANGED_EVENT`). Facebook DOM selectors are heuristic — see `newsfeed/newsfeed_notes.md` before changing `newsfeed_utils.ts`.
+- **Release flow (when asked to ship a change):** bump the patch `version` in `package.json` (minor/major only if asked), run `pnpm build` (type-check + zip in `release/`), then commit with a conventional message (`fix:`, `feat:`, `chore:`).
+- **Dev reload:** HMR covers the popup only; content scripts and the service worker need a manual extension reload.
+
 ## Development Conventions
 
 - **Module Boundaries:** Keep code within its respective module unless it needs to be shared across modules

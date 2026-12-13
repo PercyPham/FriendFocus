@@ -9,6 +9,7 @@ export const Key = {
   friendListUpdatedAt: 'friend_list_updated_at',
 
   blockedPostsLog: 'blocked_posts_log',
+  countedPostKeys: 'counted_post_keys',
 
   isFollowingsEnabled: 'is_followings_enabled',
   followingList: 'following_list',
@@ -27,6 +28,7 @@ export type KeyType = (typeof Key)[keyof typeof Key];
 export type ValueType = ValueTypeMap[KeyType];
 
 export type BlockedPostsLog = Record<string, number>; // { "2025-12-15": 42 }
+export type CountedPostKeys = { date: string; keys: string[] };
 
 export type ValueTypeMap = {
   [Key.isFriendFocus]: boolean;
@@ -34,6 +36,7 @@ export type ValueTypeMap = {
   [Key.friendCount]: number;
   [Key.friendListUpdatedAt]: number | null;
   [Key.blockedPostsLog]: BlockedPostsLog;
+  [Key.countedPostKeys]: CountedPostKeys;
   [Key.isFollowingsEnabled]: boolean;
   [Key.isGroupsEnabled]: boolean;
   [Key.followingList]: FollowingInfo[];

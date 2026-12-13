@@ -252,3 +252,41 @@ export const isMemoryPost = (post: Element) => {
   const a = post.querySelector('a[href^="/onthisday"]');
   return !!a;
 };
+
+export const isPlaceholder = (post: Element) =>
+  !post.querySelector('a[href], video, img, svg') &&
+  !post.textContent?.trim();
+
+const POST_LINK_PATTERN =
+  /\/(posts|videos|reel|permalink\.php|photo|photo\.php|watch)\b|story_fbid=|[?&]fbid=/;
+const POST_KEY_PARAMS = ['story_fbid', 'id', 'fbid', 'v'];
+
+export const getPostKey = (post: Element): string | undefined => {
+  const reelHref = post
+    .querySelector('a[href*="/reel/"]')
+    ?.getAttribute('href');
+  if (reelHref) {
+    try {
+      return `reel:${new URL(reelHref, window.location.origin).pathname}`;
+    } catch {
+      // fall through to generic post link detection
+    }
+  }
+
+  const anchors = post.querySelectorAll('a[href]');
+  for (const a of Array.from(anchors)) {
+    const href = a.getAttribute('href');
+    if (!href || !POST_LINK_PATTERN.test(href)) continue;
+
+    try {
+      const url = new URL(href, window.location.origin);
+      const params = POST_KEY_PARAMS.filter((name) =>
+        url.searchParams.has(name)
+      ).map((name) => `${name}=${url.searchParams.get(name)}`);
+      return [url.pathname, ...params].join('?');
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+};

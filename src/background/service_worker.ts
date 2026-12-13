@@ -50,22 +50,45 @@ onMessage('CLOSE_TAB', async (_req, sender) => {
   await chrome.tabs.remove(sender.tab.id);
 });
 
-onMessage('INCREMENT_TODAY_BLOCKED_POSTS_COUNT', async (count, sender) => {
-  logger.debug(
-    'Received INCREMENT_TODAY_BLOCKED_POSTS_COUNT request:',
-    count,
-    sender
-  );
+let blockedCountQueue: Promise<void> = Promise.resolve();
 
-  if (count === 0) return;
+onMessage(
+  'INCREMENT_TODAY_BLOCKED_POSTS_COUNT',
+  ({ postKeys, unkeyedCount }, sender) => {
+    logger.debug(
+      'Received INCREMENT_TODAY_BLOCKED_POSTS_COUNT request:',
+      { postKeys, unkeyedCount },
+      sender
+    );
 
-  const today = getTodayDateString();
-  const log = (await storage.get(storage.key.blockedPostsLog)) || {};
+    const run = async () => {
+      const today = getTodayDateString();
+      const counted = await storage.get(storage.key.countedPostKeys);
+      const seenKeys = new Set(counted?.date === today ? counted.keys : []);
+      const newKeys = [...new Set(postKeys)].filter((key) => !seenKeys.has(key));
 
-  const cleanedLog: BlockedPostsLog = { [today]: (log[today] || 0) + count };
+      const increment = newKeys.length + unkeyedCount;
+      if (increment === 0) return;
 
-  await storageWriter.set(storage.key.blockedPostsLog, cleanedLog);
-});
+      newKeys.forEach((key) => seenKeys.add(key));
+      await storageWriter.set(storage.key.countedPostKeys, {
+        date: today,
+        keys: [...seenKeys],
+      });
+
+      const log = (await storage.get(storage.key.blockedPostsLog)) || {};
+      const cleanedLog: BlockedPostsLog = {
+        [today]: (log[today] || 0) + increment,
+      };
+      await storageWriter.set(storage.key.blockedPostsLog, cleanedLog);
+    };
+
+    blockedCountQueue = blockedCountQueue.then(run).catch((error) => {
+      logger.error('Error incrementing blocked count:', error);
+    });
+    return blockedCountQueue;
+  }
+);
 
 onMessage('SET_FOLLOWINGS_ENABLED', async (isEnabled, sender) => {
   logger.debug(

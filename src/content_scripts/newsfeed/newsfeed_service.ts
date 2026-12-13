@@ -6,9 +6,20 @@ import {
   isFollowingPost,
   isGroupPost,
   isMemoryPost,
+  isPlaceholder,
+  getPostKey,
 } from './newsfeed_utils';
 import { sendMessage } from '@/common/background_contract/client';
 import { logger } from '@/common/logger';
+
+type HiddenResult = { keys: string[]; unkeyedCount: number };
+
+const emptyResult = (): HiddenResult => ({ keys: [], unkeyedCount: 0 });
+
+const recordHidden = (result: HiddenResult, key: string | undefined) => {
+  if (key) result.keys.push(key);
+  else result.unkeyedCount++;
+};
 
 const NOT_ALLOWED_STORY = 'friendfocus-not-allowed-story';
 
@@ -36,9 +47,10 @@ const hideStories = (
   allowedNameSet: Set<string>,
   followingNameSet: Set<string>,
   isFollowingsEnabled: boolean
-): number => {
+): HiddenResult => {
+  const result = emptyResult();
   const storiesElements = findStoriesElements();
-  if (!storiesElements?.length) return 0;
+  if (!storiesElements?.length) return result;
 
   const isAllowedStory = (story: Element) => {
     if (story.querySelector('a[href="/stories/create/"]')) return true;
@@ -57,13 +69,16 @@ const hideStories = (
     (story) => !isAllowedStory(story)
   );
 
-  let newlyHiddenCount = 0;
-
   notAllowedStories.forEach((story) => {
-    if (hideStoryIfNeeded(story)) newlyHiddenCount++;
+    const ownerName = Array.from(story.querySelectorAll('span'))
+      .map((span) => span.textContent?.trim())
+      .find(Boolean);
+    if (hideStoryIfNeeded(story)) {
+      recordHidden(result, ownerName ? `story:${ownerName}` : undefined);
+    }
   });
 
-  return newlyHiddenCount;
+  return result;
 };
 
 const NOT_ALLOWED_POST = 'friendfocus-not-allowed-post';
@@ -144,22 +159,25 @@ const hideNewsfeedPosts = (
   isGroupsEnabled: boolean,
   groupSlugSet: Set<string>,
   groupNameSet: Set<string>
-): number => {
+): HiddenResult => {
   const isAllowedPost = (post: Element) =>
     isMemoryPost(post) ||
     isFriendPost(post, friendSlugSet) ||
     (isFollowingsEnabled && isFollowingPost(post, followingSlugSet)) ||
     (isGroupsEnabled && isGroupPost(post, groupSlugSet, groupNameSet));
 
-  const notAllowedPosts = feedPosts.filter((post) => !isAllowedPost(post));
+  const notAllowedPosts = feedPosts.filter(
+    (post) => !isPlaceholder(post) && !isAllowedPost(post)
+  );
 
-  let newlyHiddenCount = 0;
+  const result = emptyResult();
 
   notAllowedPosts.forEach((post) => {
-    if (hidePostIfNeeded(post)) newlyHiddenCount++;
+    const key = getPostKey(post);
+    if (hidePostIfNeeded(post)) recordHidden(result, key);
   });
 
-  return newlyHiddenCount;
+  return result;
 };
 
 export const updateFriendFocus = async () => {
@@ -190,16 +208,14 @@ export const updateFriendFocus = async () => {
         : resolveEmpties(),
     ]);
 
-  let newlyHiddenCount = 0;
-
-  newlyHiddenCount += hideStories(
+  const hiddenStories = hideStories(
     friendProfileData.nameSet,
     followingProfileData.nameSet,
     isFollowingsEnabled
   );
 
   const feedPosts = findFeedPosts();
-  newlyHiddenCount += hideNewsfeedPosts(
+  const hiddenPosts = hideNewsfeedPosts(
     feedPosts || [],
     friendProfileData.slugSet,
     isFollowingsEnabled,
@@ -209,9 +225,14 @@ export const updateFriendFocus = async () => {
     groupProfileData.nameSet
   );
 
-  // Update the blocked count via background service worker
-  if (newlyHiddenCount > 0) {
-    sendMessage('INCREMENT_TODAY_BLOCKED_POSTS_COUNT', newlyHiddenCount);
+  const postKeys = [...hiddenStories.keys, ...hiddenPosts.keys];
+  const unkeyedCount = hiddenStories.unkeyedCount + hiddenPosts.unkeyedCount;
+
+  if (postKeys.length > 0 || unkeyedCount > 0) {
+    sendMessage('INCREMENT_TODAY_BLOCKED_POSTS_COUNT', {
+      postKeys,
+      unkeyedCount,
+    });
   }
-  logger.debug('newlyHiddenCount:', newlyHiddenCount);
+  logger.debug('newly hidden:', { postKeys, unkeyedCount });
 };

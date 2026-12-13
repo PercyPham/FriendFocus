@@ -22,7 +22,7 @@ export type MessageContract = {
   };
 
   INCREMENT_TODAY_BLOCKED_POSTS_COUNT: {
-    req: number;
+    req: { postKeys: string[]; unkeyedCount: number };
     res: void;
   };
 
