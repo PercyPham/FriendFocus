@@ -1,3 +1,4 @@
+import BrandHeader from '@/content_scripts/shared/components/BrandHeader';
 import { useState, useEffect } from 'react';
 
 interface ManualSelectionUIProps {
@@ -52,6 +53,7 @@ export default function ManualSelectionUI({
     <div className='fixed bottom-0 left-0 right-0 z-99999 bg-white border-t-2 border-fb-blue shadow-lg'>
       <div className='max-w-4xl mx-auto px-6 py-4 flex items-center justify-between'>
         <div className='flex items-center gap-3'>
+          <BrandHeader />
           <div className='bg-fb-blue text-white font-bold text-lg rounded-full w-10 h-10 flex items-center justify-center'>
             {selectedCount}
           </div>

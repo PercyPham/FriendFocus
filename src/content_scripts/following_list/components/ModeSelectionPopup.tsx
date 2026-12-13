@@ -1,3 +1,4 @@
+import BrandHeader from '@/content_scripts/shared/components/BrandHeader';
 interface ModeSelectionPopupProps {
   onSelectMode: (mode: 'auto' | 'manual') => void;
 }
@@ -8,7 +9,8 @@ export default function ModeSelectionPopup({
   return (
     <div className='fixed inset-0 bg-black/70 z-99999 flex items-center justify-center'>
       <div className='bg-white p-8 rounded-xl shadow-2xl text-center max-w-md'>
-        <h2 className='text-2xl font-bold text-fb-blue mb-4'>
+        <h2 className='text-2xl font-bold text-fb-blue mb-4 flex items-center justify-center gap-3'>
+          <BrandHeader />
           Collect Following List
         </h2>
 
