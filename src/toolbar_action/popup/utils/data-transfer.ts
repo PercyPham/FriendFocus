@@ -1,10 +1,11 @@
 import type { ExportData } from '@/common/types';
-import storage from '@/common/storage';
+import storage, { getCleanMode } from '@/common/storage';
 import { sendMessage } from '@/common/background_contract/client';
 
 export async function exportData(): Promise<void> {
   const [
     isFriendFocus,
+    cleanMode,
     isStatusIndicatorVisible,
     friendList,
     friendListUpdatedAt,
@@ -16,6 +17,7 @@ export async function exportData(): Promise<void> {
     isGroupsEnabled,
   ] = await Promise.all([
     storage.get(storage.key.isFriendFocus),
+    getCleanMode(),
     storage.get(storage.key.isStatusIndicatorVisible),
     storage.get(storage.key.friendList),
     storage.get(storage.key.friendListUpdatedAt),
@@ -31,6 +33,7 @@ export async function exportData(): Promise<void> {
     version: 1,
     exportedAt: Date.now(),
     isFriendFocus: isFriendFocus ?? false,
+    cleanMode,
     isStatusIndicatorVisible: isStatusIndicatorVisible ?? true,
     friendList: friendList ?? [],
     friendListUpdatedAt: friendListUpdatedAt ?? null,

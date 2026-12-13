@@ -1,8 +1,13 @@
-import type { FriendInfo, FollowingInfo, GroupInfo, ExportData } from '@/common/types';
+import type { FriendInfo, FollowingInfo, GroupInfo, ExportData, CleanMode } from '@/common/types';
 
 export type MessageContract = {
   SET_FRIEND_FOCUS: {
     req: boolean;
+    res: void;
+  };
+
+  SET_CLEAN_MODE: {
+    req: CleanMode;
     res: void;
   };
 
@@ -70,12 +75,28 @@ export type MessageContract = {
     req: ExportData;
     res: void;
   };
+
+  ANSWER_ANNOUNCEMENT_CARD: {
+    req: { switchToAsk: boolean };
+    res: void;
+  };
+
+  MARK_ANNOUNCEMENT_SEEN: {
+    req: { badge?: true; tag?: true };
+    res: void;
+  };
+
+  MARK_FEED_SWITCH_TIP_SEEN: {
+    req: void;
+    res: void;
+  };
 };
 
 export type MessageType = keyof MessageContract;
 
 export const MESSAGE_TYPES = [
   'SET_FRIEND_FOCUS',
+  'SET_CLEAN_MODE',
   'START_COLLECTING_FRIEND_LIST',
   'SAVE_FRIEND_LIST',
   'CLOSE_TAB',
@@ -89,6 +110,9 @@ export const MESSAGE_TYPES = [
   'OPEN_EXTENSION_POPUP',
   'SET_STATUS_INDICATOR_VISIBLE',
   'IMPORT_DATA',
+  'ANSWER_ANNOUNCEMENT_CARD',
+  'MARK_ANNOUNCEMENT_SEEN',
+  'MARK_FEED_SWITCH_TIP_SEEN',
 ] as const satisfies MessageType[];
 
 void (0 as any as (typeof MESSAGE_TYPES)[number] satisfies keyof MessageContract);

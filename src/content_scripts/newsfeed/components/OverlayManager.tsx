@@ -1,11 +1,12 @@
 import { createRoot, Root } from 'react-dom/client';
 import overlayStyles from '../../shared/styles/overlay.css?inline';
-import FloatingStatusBar from './FloatingStatusBar';
+import FeedControls from './FeedControls';
 
 interface ShadowRootContext {
   shadowRoot: ShadowRoot;
   container: HTMLDivElement;
   reactRoot: Root;
+  stopThemeSync: () => void;
 }
 
 let currentContext: ShadowRootContext | null = null;
@@ -13,7 +14,7 @@ let currentContext: ShadowRootContext | null = null;
 const createShadowRoot = (): ShadowRootContext => {
   // Create container element
   const container = document.createElement('div');
-  container.id = 'friendfocus-floating-bar-root';
+  container.id = 'friendfocus-feed-controls-root';
   container.style.cssText =
     'all: initial; position: fixed; z-index: 2147483647; pointer-events: none;';
   document.body.appendChild(container);
@@ -34,7 +35,36 @@ const createShadowRoot = (): ShadowRootContext => {
   // Create React root
   const reactRoot = createRoot(mountPoint);
 
-  return { shadowRoot, container, reactRoot };
+  const stopThemeSync = syncTheme(container);
+
+  return { shadowRoot, container, reactRoot, stopThemeSync };
+};
+
+const FB_DARK_CLASS = '__fb-dark-mode';
+const FB_LIGHT_CLASS = '__fb-light-mode';
+
+// Facebook's own theme setting wins; without its class, follow the browser
+const resolveTheme = (systemDark: MediaQueryList): 'light' | 'dark' => {
+  const { classList } = document.documentElement;
+  if (classList.contains(FB_DARK_CLASS)) return 'dark';
+  if (classList.contains(FB_LIGHT_CLASS)) return 'light';
+  return systemDark.matches ? 'dark' : 'light';
+};
+
+const syncTheme = (container: HTMLElement) => {
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+  const apply = () => {
+    container.dataset.ffTheme = resolveTheme(systemDark);
+  };
+  apply();
+
+  const observer = new MutationObserver(apply);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  systemDark.addEventListener('change', apply);
+  return () => {
+    observer.disconnect();
+    systemDark.removeEventListener('change', apply);
+  };
 };
 
 const ensureShadowRoot = (): ShadowRootContext => {
@@ -46,19 +76,18 @@ const ensureShadowRoot = (): ShadowRootContext => {
 
 const cleanupShadowRoot = () => {
   if (currentContext) {
+    currentContext.stopThemeSync();
     currentContext.reactRoot.unmount();
     currentContext.container.remove();
     currentContext = null;
   }
 };
 
-// Show Floating Status Bar
-export const showFloatingBar = (): void => {
-  const context = ensureShadowRoot();
-  context.reactRoot.render(<FloatingStatusBar />);
+export const showFeedControls = (): void => {
+  if (currentContext) return;
+  ensureShadowRoot().reactRoot.render(<FeedControls />);
 };
 
-// Hide Floating Status Bar
-export const hideFloatingBar = (): void => {
+export const hideFeedControls = (): void => {
   cleanupShadowRoot();
 };

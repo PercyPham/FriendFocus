@@ -12,3 +12,16 @@
 
 - On This Day post (Memory post)
   - "See more Memories": `a[href^="/onthisday"]`
+
+## Hiding and cleaning modes
+
+- Hidden items are only **marked** (`friendfocus-not-allowed-post` / `friendfocus-not-allowed-story`); nothing is removed or styled inline.
+  One injected `<style id="friendfocus-hide-style">` hides marked items while `<html data-friendfocus-clean>` is set.
+  Show-all removes that flag; cleaning again sets it, so marked posts reappear/hide instantly and are never counted twice.
+- Phases (`feed_session.ts`): `idle` (off or not on the feed) · `asking` (Ask mode, no choice yet: prompt card, feed untouched) · `clean` · `show-all`.
+- The per-tab choice lives in `sessionStorage["friendfocus:visit"]` (`clean` | `show-all`): kept on reload and SPA navigation, gone in a new tab.
+  Changing `is_friend_focus` or `clean_mode` clears it, except right after `pinVisitChoice()` (the announcement card's
+  "Ask me each visit" keeps the current page as it is).
+- What's-new announcement (`src/common/announcement.ts`): the `announcement` record is written on extension update only
+  (`src/background/announcement.ts`). The card shows to Always users ~3s after the feed loads, stacked above the switch.
+  `feed_switch_tip_seen` gates the one-time tip above the switch after the first Ask choice.

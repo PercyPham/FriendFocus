@@ -1,9 +1,26 @@
-import storage from '@/common/storage';
-import { updateFriendFocus } from './newsfeed_service';
-import { findFeedsParent, findStoriesParent } from './newsfeed_utils';
+import storage, { getCleanMode } from '@/common/storage';
+import {
+  countHiddenItems,
+  setFeedCleaned,
+  updateFriendFocus,
+} from './newsfeed_service';
+import {
+  findFeedsParent,
+  findStoriesParent,
+  waitTillExists,
+} from './newsfeed_utils';
 import { FB_CHANGED_EVENT } from '@/common/constants';
 import { logger } from '@/common/logger';
-import { showFloatingBar, hideFloatingBar } from './components/OverlayManager';
+import {
+  showFeedControls,
+  hideFeedControls,
+} from './components/OverlayManager';
+import {
+  feedSession,
+  FeedPhase,
+  resetVisitChoiceForSettingChange,
+  resolveFeedPhase,
+} from './feed_session';
 
 logger.info('Loaded: newsfeed/index.ts');
 
@@ -129,34 +146,30 @@ async function startTask() {
   await Promise.all([startNewsfeedObserver(), startStoriesObserver()]);
 }
 
+async function runCleaning() {
+  if (feedSession.getState().phase !== 'clean') return;
+  await updateFriendFocus();
+  feedSession.setState({ hiddenCount: countHiddenItems() });
+}
+
+let startTaskInFlight: Promise<void> | undefined;
+
+function ensureTasks() {
+  startTaskInFlight ??= startTask().finally(() => {
+    startTaskInFlight = undefined;
+  });
+  return startTaskInFlight;
+}
+
 async function findAndObserve(
   targetName: string,
   elementFinder: () => Element | undefined
 ): Promise<[Element, MutationObserver] | [undefined, undefined]> {
   const element = await waitTillExists(targetName, elementFinder);
   if (!element) return [undefined, undefined];
-  const observer = observeChildChanges(targetName, element, updateFriendFocus);
-  updateFriendFocus();
+  const observer = observeChildChanges(targetName, element, runCleaning);
+  runCleaning();
   return [element, observer];
-}
-
-async function waitTillExists(
-  targetName: string,
-  elementFinder: () => Element | undefined,
-  timeout = 5000,
-  interval = 100
-) {
-  const startTime = Date.now();
-  let element = elementFinder();
-  while (!element) {
-    if (Date.now() - startTime > timeout) {
-      logger.debug(`Timeout waiting for ${targetName} element`);
-      return undefined;
-    }
-    await new Promise((resolve) => setTimeout(resolve, interval));
-    element = elementFinder();
-  }
-  return element;
 }
 
 function stopTasks() {
@@ -173,32 +186,66 @@ function stopTasks() {
   }
 }
 
+function applyPhase(phase: FeedPhase) {
+  logger.debug(`applyPhase: ${phase}`);
+  switch (phase) {
+    case 'idle':
+      stopTasks();
+      setFeedCleaned(false);
+      hideFeedControls();
+      break;
+    case 'asking':
+    case 'show-all':
+      stopTasks();
+      setFeedCleaned(false);
+      showFeedControls();
+      break;
+    case 'clean':
+      setFeedCleaned(true);
+      feedSession.setState({ hiddenCount: countHiddenItems() });
+      showFeedControls();
+      ensureTasks();
+      break;
+  }
+}
+
+feedSession.subscribe((state, prev) => {
+  if (state.phase !== prev.phase) applyPhase(state.phase);
+});
+
 async function orchestrateTasks() {
   try {
     const isNewsfeedPage = isFbNewsfeedPage();
-    const isFriendFocus = await storage.get(storage.key.isFriendFocus);
+    const [isFriendFocus, cleanMode] = await Promise.all([
+      storage.get(storage.key.isFriendFocus),
+      getCleanMode(),
+    ]);
+    const phase: FeedPhase =
+      isNewsfeedPage && isFriendFocus ? resolveFeedPhase(cleanMode) : 'idle';
+
     logger.debug(
-      `orchestrate: newsfeedPage=${isNewsfeedPage}, friendFocus=${isFriendFocus}, visible=${!document.hidden}, newsfeedObserver=${!!newsfeedObserver}, storiesObserver=${!!storiesObserver}`
+      `orchestrate: newsfeedPage=${isNewsfeedPage}, friendFocus=${isFriendFocus}, cleanMode=${cleanMode}, phase=${phase}, visible=${!document.hidden}, newsfeedObserver=${!!newsfeedObserver}, storiesObserver=${!!storiesObserver}`
     );
+
+    feedSession.setState({ phase, cleanMode });
+
     if (document.hidden) {
       stopTasks();
-      hideFloatingBar();
-    } else if (isNewsfeedPage && isFriendFocus) {
-      await startTask();
-      showFloatingBar();
-    } else {
-      stopTasks();
-      hideFloatingBar();
+    } else if (phase === 'clean') {
+      await ensureTasks();
     }
   } catch (error) {
     logger.error('Error orchestrating tasks:', error);
   }
 }
 
-storage.onChange(storage.key.isFriendFocus, (isFriendFocus) => {
-  logger.debug('isFriendFocus changed:', isFriendFocus);
+const onSettingChange = () => {
+  resetVisitChoiceForSettingChange();
   orchestrateTasks();
-});
+};
+
+storage.onChange(storage.key.isFriendFocus, onSettingChange);
+storage.onChange(storage.key.cleanMode, onSettingChange);
 
 document.addEventListener('visibilitychange', orchestrateTasks);
 

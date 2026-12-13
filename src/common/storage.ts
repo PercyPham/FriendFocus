@@ -1,8 +1,10 @@
-import type { FriendInfo, FollowingInfo, GroupInfo } from './types';
+import type { CleanMode, FriendInfo, FollowingInfo, GroupInfo } from './types';
+import type { Announcement } from './announcement';
 
 // Storage keys
 export const Key = {
   isFriendFocus: 'is_friend_focus',
+  cleanMode: 'clean_mode',
 
   friendList: 'friend_list',
   friendCount: 'friend_count',
@@ -22,6 +24,9 @@ export const Key = {
   groupListUpdatedAt: 'group_list_updated_at',
 
   isStatusIndicatorVisible: 'is_status_indicator_visible',
+
+  announcement: 'announcement',
+  feedSwitchTipSeen: 'feed_switch_tip_seen',
 } as const;
 
 export type KeyType = (typeof Key)[keyof typeof Key];
@@ -32,6 +37,7 @@ export type CountedPostKeys = { date: string; keys: string[] };
 
 export type ValueTypeMap = {
   [Key.isFriendFocus]: boolean;
+  [Key.cleanMode]: CleanMode;
   [Key.friendList]: FriendInfo[];
   [Key.friendCount]: number;
   [Key.friendListUpdatedAt]: number | null;
@@ -46,19 +52,20 @@ export type ValueTypeMap = {
   [Key.groupCount]: number;
   [Key.groupListUpdatedAt]: number | null;
   [Key.isStatusIndicatorVisible]: boolean;
+  [Key.announcement]: Announcement;
+  [Key.feedSwitchTipSeen]: boolean;
 };
 
 void (0 as any as ValueTypeMap satisfies Record<KeyType, unknown>);
 
-// onChange handler registry
 type Handler<K extends KeyType> = (value: ValueTypeMap[K] | undefined) => void;
-const handlers: Partial<Record<KeyType, Handler<any>>> = {};
+const handlers: Partial<Record<KeyType, Set<Handler<any>>>> = {};
 
 chrome.storage.local.onChanged.addListener((changes) => {
   Object.entries(changes).forEach(([key, change]) => {
-    const handler = handlers[key as KeyType];
-    if (!handler) return;
-    handler(change.newValue as ValueTypeMap[KeyType] | undefined);
+    handlers[key as KeyType]?.forEach((handler) =>
+      handler(change.newValue as ValueTypeMap[KeyType] | undefined)
+    );
   });
 });
 
@@ -74,9 +81,15 @@ export const storage = {
   onChange: <K extends KeyType>(
     key: K,
     callback: (value: ValueTypeMap[K] | undefined) => void
-  ) => {
-    handlers[key] = callback;
+  ): (() => void) => {
+    const keyHandlers = (handlers[key] ??= new Set());
+    keyHandlers.add(callback);
+    return () => keyHandlers.delete(callback);
   },
 };
+
+// Unset only for 1.7.x data the migration missed: those users had the automatic behaviour
+export const getCleanMode = async (): Promise<CleanMode> =>
+  (await storage.get(Key.cleanMode)) ?? 'auto';
 
 export default storage;

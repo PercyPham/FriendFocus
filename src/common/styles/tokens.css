@@ -14,6 +14,34 @@
   --color-switch-bg: oklch(92.8% 0.006 264.5);
   --color-muted: oklch(55.1% 0.023 264.4);
 
+  /* In-page feed controls (prompt card + switch) */
+  --color-ff-ink: #0f1625;
+  --color-ff-line: #1f2a3d;
+  --color-ff-blue: #1d64d8;
+  --color-ff-blue-hover: #1857c0;
+  --color-ff-amber: #f5a524;
+  --color-ff-text: #e5e7eb;
+  --color-ff-subtext: #9aa6b8;
+  --color-ff-track-off: #2a3447;
+  --font-ff: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
   /* Buy Me a Coffee brand */
   --color-bmc-yellow: #ffdd00;
+}
+
+/* In-page feed controls: the @theme values above are the dark palette; the
+   newsfeed overlay host sets data-ff-theme from Facebook's theme. */
+:host {
+  --ff-shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --ff-shadow-raised: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+:host([data-ff-theme='light']) {
+  --color-ff-ink: #ffffff;
+  --color-ff-line: #dde2ea;
+  --color-ff-text: #1c2433;
+  --color-ff-subtext: #5b6678;
+  --color-ff-track-off: #cdd4df;
+  --ff-shadow-card: 0 12px 32px rgba(15, 22, 37, 0.16), 0 1px 3px rgba(15, 22, 37, 0.08);
+  --ff-shadow-raised: 0 4px 14px rgba(15, 22, 37, 0.14);
 }

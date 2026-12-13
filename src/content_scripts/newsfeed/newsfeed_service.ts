@@ -22,25 +22,37 @@ const recordHidden = (result: HiddenResult, key: string | undefined) => {
 };
 
 const NOT_ALLOWED_STORY = 'friendfocus-not-allowed-story';
+const NOT_ALLOWED_POST = 'friendfocus-not-allowed-post';
+const CLEAN_FLAG = 'data-friendfocus-clean';
+const HIDE_STYLE_ID = 'friendfocus-hide-style';
 
-const hideStoryIfNeeded = (story: Element): boolean => {
-  const isAlreadyHidden = story.getAttribute(NOT_ALLOWED_STORY) === 'true';
-  if (isAlreadyHidden) return false;
+// Marked items stay in the DOM; this one rule hides them only while the root flag is set
+const HIDE_CSS = `
+html[${CLEAN_FLAG}] [${NOT_ALLOWED_POST}] > :first-child { display: none !important; }
+html[${CLEAN_FLAG}] [${NOT_ALLOWED_STORY}] { width: 0px !important; }
+`;
 
-  story.setAttribute(NOT_ALLOWED_STORY, 'true');
-  story.setAttribute('style', 'width: 0px !important;');
+const ensureHideStyle = () => {
+  if (document.getElementById(HIDE_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = HIDE_STYLE_ID;
+  style.textContent = HIDE_CSS;
+  (document.head || document.documentElement).appendChild(style);
+};
+
+export const setFeedCleaned = (isCleaned: boolean) => {
+  if (isCleaned) ensureHideStyle();
+  document.documentElement.toggleAttribute(CLEAN_FLAG, isCleaned);
+};
+
+export const countHiddenItems = () =>
+  document.querySelectorAll(`[${NOT_ALLOWED_POST}], [${NOT_ALLOWED_STORY}]`)
+    .length;
+
+const markIfNew = (element: Element, marker: string): boolean => {
+  if (element.hasAttribute(marker)) return false;
+  element.setAttribute(marker, 'true');
   return true;
-};
-
-const unhideStory = (story: Element) => {
-  story.removeAttribute('style');
-};
-
-const unhideHiddenStories = () => {
-  const hiddenStories = document.querySelectorAll(`[${NOT_ALLOWED_STORY}]`);
-  hiddenStories.forEach((story) => {
-    unhideStory(story);
-  });
 };
 
 const hideStories = (
@@ -73,40 +85,12 @@ const hideStories = (
     const ownerName = Array.from(story.querySelectorAll('span'))
       .map((span) => span.textContent?.trim())
       .find(Boolean);
-    if (hideStoryIfNeeded(story)) {
+    if (markIfNew(story, NOT_ALLOWED_STORY)) {
       recordHidden(result, ownerName ? `story:${ownerName}` : undefined);
     }
   });
 
   return result;
-};
-
-const NOT_ALLOWED_POST = 'friendfocus-not-allowed-post';
-
-const hidePostIfNeeded = (post: Element): boolean => {
-  const isAlreadyHidden = post.getAttribute(NOT_ALLOWED_POST) === 'true';
-  if (isAlreadyHidden) return false;
-
-  post.setAttribute(NOT_ALLOWED_POST, 'true');
-  const firstChild = post.firstChild as HTMLElement;
-  if (firstChild) {
-    firstChild.setAttribute('style', 'display: none !important;');
-  }
-  return true;
-};
-
-const unhidePost = (post: Element) => {
-  const firstChild = post.firstChild as HTMLElement;
-  if (firstChild) {
-    firstChild.removeAttribute('style');
-  }
-};
-
-const unhideHiddenPosts = () => {
-  const hiddenPosts = document.querySelectorAll(`[${NOT_ALLOWED_POST}]`);
-  hiddenPosts.forEach((post) => {
-    unhidePost(post);
-  });
 };
 
 // Profile data type for consolidated loading
@@ -174,20 +158,13 @@ const hideNewsfeedPosts = (
 
   notAllowedPosts.forEach((post) => {
     const key = getPostKey(post);
-    if (hidePostIfNeeded(post)) recordHidden(result, key);
+    if (markIfNew(post, NOT_ALLOWED_POST)) recordHidden(result, key);
   });
 
   return result;
 };
 
 export const updateFriendFocus = async () => {
-  const isFriendFocus = await storage.get(storage.key.isFriendFocus);
-  if (!isFriendFocus) {
-    unhideHiddenStories();
-    unhideHiddenPosts();
-    return;
-  }
-
   const isFollowingsEnabled = !!(await storage.get(
     storage.key.isFollowingsEnabled
   ));

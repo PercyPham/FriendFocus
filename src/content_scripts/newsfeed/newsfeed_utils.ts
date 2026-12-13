@@ -1,3 +1,5 @@
+import { logger } from '@/common/logger';
+
 export const findStoriesElements = () => {
   const mainDiv = document.querySelector('div[role="main"]');
   if (!mainDiv) return undefined;
@@ -290,3 +292,22 @@ export const getPostKey = (post: Element): string | undefined => {
   }
   return undefined;
 };
+
+export async function waitTillExists(
+  targetName: string,
+  elementFinder: () => Element | undefined,
+  timeout = 5000,
+  interval = 100
+) {
+  const startTime = Date.now();
+  let element = elementFinder();
+  while (!element) {
+    if (Date.now() - startTime > timeout) {
+      logger.debug(`Timeout waiting for ${targetName} element`);
+      return undefined;
+    }
+    await new Promise((resolve) => setTimeout(resolve, interval));
+    element = elementFinder();
+  }
+  return element;
+}

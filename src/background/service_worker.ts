@@ -4,6 +4,49 @@ import { onMessage, setupMessageListener } from './server';
 import { QUERY_KEYS } from '@/common/constants';
 import { getTodayDateString } from '@/common/utils';
 import { logger } from '@/common/logger';
+import { migrateStorage } from './migrations';
+import { applyBadge, markAnnouncementSeen, startAnnouncement } from './announcement';
+import type { CleanMode } from '@/common/types';
+
+const handleUpdate = async (previousVersion: string | undefined) => {
+  await migrateStorage();
+  await startAnnouncement(previousVersion);
+};
+
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason !== 'update') return;
+  handleUpdate(previousVersion).catch((error) =>
+    logger.error('Update handling failed:', error)
+  );
+});
+
+// Chrome drops the action badge on browser restart
+chrome.runtime.onStartup.addListener(() => {
+  applyBadge().catch((error) => logger.error('Applying badge failed:', error));
+});
+
+if (import.meta.env.DEV) {
+  Object.assign(globalThis, {
+    friendFocusDebug: {
+      simulateUpdate: (previousVersion = '1.7.4') => handleUpdate(previousVersion),
+      simulateInstall: async () => {
+        await chrome.storage.local.clear();
+        await applyBadge();
+      },
+      resetAnnouncement: async () => {
+        await chrome.storage.local.remove([
+          storage.key.announcement,
+          storage.key.feedSwitchTipSeen,
+        ]);
+        await applyBadge();
+      },
+      setMode: async (mode: CleanMode | 'off') => {
+        await storageWriter.set(storage.key.isFriendFocus, mode !== 'off');
+        if (mode !== 'off') await storageWriter.set(storage.key.cleanMode, mode);
+      },
+    },
+  });
+}
 
 onMessage('START_COLLECTING_FRIEND_LIST', async (_req, sender) => {
   logger.debug('Received request from tab:', sender);
@@ -25,12 +68,28 @@ onMessage('SET_FRIEND_FOCUS', async (isFocus, sender) => {
   await storageWriter.set(storage.key.isFriendFocus, isFocus);
 });
 
+onMessage('SET_CLEAN_MODE', async (cleanMode, sender) => {
+  logger.debug(
+    `Received SET_CLEAN_MODE request from tab: ${sender.tab?.id} cleanMode: ${cleanMode}`
+  );
+  await storageWriter.set(storage.key.cleanMode, cleanMode);
+});
+
+const applyOnboardingDefaults = async () => {
+  const isOnboarded = (await storage.get(storage.key.cleanMode)) !== undefined;
+  if (isOnboarded) return;
+  await storageWriter.set(storage.key.isFriendFocus, true);
+  await storageWriter.set(storage.key.cleanMode, 'ask');
+};
+
 onMessage('SAVE_FRIEND_LIST', async (friendList, sender) => {
   logger.debug('Received friend list from tab:', sender);
   try {
+    await migrateStorage();
     await storageWriter.set(storage.key.friendList, friendList);
     await storageWriter.set(storage.key.friendCount, friendList.length);
     await storageWriter.set(storage.key.friendListUpdatedAt, Date.now());
+    await applyOnboardingDefaults();
     logger.debug(
       `Friend list saved successfully: ${friendList.length} friends`
     );
@@ -188,6 +247,7 @@ onMessage('IMPORT_DATA', async (data, sender) => {
   logger.debug('Received IMPORT_DATA request from tab:', sender);
   try {
     await storageWriter.set(storage.key.isFriendFocus, data.isFriendFocus);
+    await storageWriter.set(storage.key.cleanMode, data.cleanMode ?? 'auto');
     await storageWriter.set(storage.key.isStatusIndicatorVisible, data.isStatusIndicatorVisible);
     await storageWriter.set(storage.key.friendList, data.friendList);
     await storageWriter.set(storage.key.friendCount, data.friendList.length);
@@ -204,6 +264,22 @@ onMessage('IMPORT_DATA', async (data, sender) => {
   } catch (error) {
     logger.error('Error importing data:', error);
   }
+});
+
+onMessage('ANSWER_ANNOUNCEMENT_CARD', async ({ switchToAsk }) => {
+  if (switchToAsk) await storageWriter.set(storage.key.cleanMode, 'ask');
+  await markAnnouncementSeen({ cardSeen: true, badgeSeen: true });
+});
+
+onMessage('MARK_ANNOUNCEMENT_SEEN', async ({ badge, tag }) => {
+  await markAnnouncementSeen({
+    ...(badge && { badgeSeen: true }),
+    ...(tag && { tagSeen: true }),
+  });
+});
+
+onMessage('MARK_FEED_SWITCH_TIP_SEEN', async () => {
+  await storageWriter.set(storage.key.feedSwitchTipSeen, true);
 });
 
 setupMessageListener();

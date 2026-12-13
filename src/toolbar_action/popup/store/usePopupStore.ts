@@ -1,6 +1,8 @@
 import { sendMessage } from '@/common/background_contract/client';
 import storage, { KeyType, ValueTypeMap } from '@/common/storage';
 import { getTodayDateString } from '@/common/utils';
+import type { CleanMode } from '@/common/types';
+import { isAnnouncementActive } from '@/common/announcement';
 import { create } from 'zustand';
 
 interface PopupState {
@@ -14,6 +16,12 @@ interface PopupState {
   isFriendFocus: boolean;
   toggleFriendFocus: () => Promise<void>;
   setFriendFocus: (isFriendFocus: boolean) => Promise<void>;
+
+  cleanMode: CleanMode;
+  setCleanMode: (cleanMode: CleanMode) => Promise<void>;
+
+  // Snapshot taken when the popup opens, so the tag stays for this open only
+  showWhatsNew: boolean;
 
   isFollowingsEnabled: boolean;
   toggleFollowings: () => Promise<void>;
@@ -59,6 +67,7 @@ export const usePopupStore = create<PopupState>((set, get) => {
 
       await Promise.all([
         sync('isFriendFocus', storage.key.isFriendFocus),
+        sync('cleanMode', storage.key.cleanMode, (val) => val ?? 'auto'),
         sync('friendCount', storage.key.friendCount),
         sync('friendListUpdatedAt', storage.key.friendListUpdatedAt),
         sync('isFollowingsEnabled', storage.key.isFollowingsEnabled),
@@ -78,6 +87,13 @@ export const usePopupStore = create<PopupState>((set, get) => {
         }),
       ]);
 
+      const announcement = await storage.get(storage.key.announcement);
+      // Only ever turns on: a second init (StrictMode) may read the record after it was marked seen
+      if (isAnnouncementActive(announcement) && !announcement.tagSeen) {
+        set({ showWhatsNew: true });
+      }
+      sendMessage('MARK_ANNOUNCEMENT_SEEN', { badge: true, tag: true });
+
       set({ initializing: false });
     },
     initializing: false,
@@ -90,6 +106,12 @@ export const usePopupStore = create<PopupState>((set, get) => {
       sendMessage('SET_FRIEND_FOCUS', !get().isFriendFocus),
     setFriendFocus: (isFriendFocus: boolean) =>
       sendMessage('SET_FRIEND_FOCUS', isFriendFocus),
+
+    showWhatsNew: false,
+
+    cleanMode: 'auto',
+    setCleanMode: (cleanMode: CleanMode) =>
+      sendMessage('SET_CLEAN_MODE', cleanMode),
 
     buildFriendList: () => sendMessage('START_COLLECTING_FRIEND_LIST'),
 
