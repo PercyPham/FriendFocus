@@ -5,8 +5,16 @@
 <title>Publish Cropper — 1280×800</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f0f2f5; color: #1c1e21; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
   p.hint { margin: 0 0 16px; color: #65676b; font-size: 14px; }
+  .tabs { display: inline-flex; background: #e4e6eb; border-radius: 8px; padding: 4px; margin-bottom: 12px; }
+  .tabs button {
+    border: 0; background: transparent; padding: 8px 14px; border-radius: 6px;
+    font: inherit; font-size: 14px; font-weight: 600; color: #65676b; cursor: pointer;
+  }
+  .tabs button.active { background: #fff; color: #1877f2; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .controls { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; font-size: 13px; color: #65676b; }
+  .controls[hidden] { display: none; }
   #drop {
     border: 2px dashed #1877f2; border-radius: 12px; background: #fff;
     padding: 48px; text-align: center; cursor: pointer; font-size: 16px; color: #1877f2;
@@ -16,7 +24,7 @@
   .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
   .card img { width: 100%; max-width: 640px; display: block; border: 1px solid #ddd; }
   .meta { font-size: 13px; color: #65676b; margin: 8px 0; }
-  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
   a.btn {
     background: #1877f2; color: #fff; text-decoration: none; padding: 8px 14px;
     border-radius: 6px; font-weight: 600; font-size: 14px;
@@ -25,8 +33,23 @@
 </style>
 </head>
 <body>
-<h1>Publish Cropper</h1>
-<p class="hint">Drop images (e.g. 1920×1440). Each is scaled to cover 1280×800 (1920×1440 → 1280×960), then the top and bottom are cropped. Output is a PNG.</p>
+<h1>Publish Cropper — 1280×800</h1>
+
+<div class="tabs">
+  <button data-mode="mockup" class="active">Popup mockup</button>
+  <button data-mode="crop">Crop screenshot</button>
+</div>
+
+<p class="hint" id="hint"></p>
+
+<div class="controls" id="mockupControls">
+  <label>Background
+    <select id="bg"></select>
+  </label>
+  <label>Size <input id="size" type="range" min="50" max="96" value="91" /></label>
+  <label>Corner radius <input id="radius" type="range" min="0" max="48" value="22" /></label>
+  <label>Shadow <input id="shadow" type="range" min="0" max="100" value="60" /></label>
+</div>
 
 <div id="drop">Drop images here, or click to choose</div>
 <input id="file" type="file" accept="image/*" multiple hidden />
@@ -36,9 +59,46 @@
   const OUT_W = 1280;
   const OUT_H = 800;
 
+  const HINTS = {
+    mockup: 'Drop a popup screenshot. It is centered on a gradient background with rounded corners and a soft shadow.',
+    crop: 'Drop a full screenshot (e.g. 1920×1440). It is scaled to cover 1280×800 (1920×1440 → 1280×960), then the top and bottom are cropped.',
+  };
+
+  const BACKGROUNDS = {
+    Sunset: { base: ['#ff0f5a', '#ec108a', '#8b2cf5'], glowA: '255,112,36', glowB: '118,48,250' },
+    Ocean: { base: ['#00b4ff', '#2a6cf5', '#6a3df0'], glowA: '60,220,255', glowB: '110,50,230' },
+    Mint: { base: ['#2ee6a6', '#1fb8c9', '#3a6ff0'], glowA: '160,255,140', glowB: '60,80,230' },
+    Peach: { base: ['#ffb36b', '#ff7a7a', '#e0559d'], glowA: '255,214,120', glowB: '190,70,190' },
+    Midnight: { base: ['#24243e', '#302b63', '#0f0c29'], glowA: '90,70,200', glowB: '20,120,200' },
+  };
+
+  let mode = 'mockup';
+  const items = [];
+
   const drop = document.getElementById('drop');
   const fileInput = document.getElementById('file');
   const results = document.getElementById('results');
+  const hint = document.getElementById('hint');
+  const mockupControls = document.getElementById('mockupControls');
+  const bgSelect = document.getElementById('bg');
+  const sizeInput = document.getElementById('size');
+  const radiusInput = document.getElementById('radius');
+  const shadowInput = document.getElementById('shadow');
+
+  Object.keys(BACKGROUNDS).forEach(name => bgSelect.add(new Option(name, name)));
+
+  function setMode(next) {
+    mode = next;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    hint.textContent = HINTS[mode];
+    mockupControls.hidden = mode !== 'mockup';
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  setMode('mockup');
+
+  [bgSelect, sizeInput, radiusInput, shadowInput].forEach(el =>
+    el.addEventListener('input', () => items.filter(i => i.mode === 'mockup').forEach(i => i.update()))
+  );
 
   drop.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
@@ -63,32 +123,122 @@
     });
   }
 
-  function render(img, verticalPos) {
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function resizeHighQuality(source, targetW, targetH) {
+    let current = source;
+    let w = source.naturalWidth || source.width;
+    let h = source.naturalHeight || source.height;
+    while (w / 2 >= targetW && h / 2 >= targetH) {
+      w = Math.round(w / 2);
+      h = Math.round(h / 2);
+      const step = makeCanvas(w, h);
+      const sctx = step.getContext('2d');
+      sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(current, 0, 0, w, h);
+      current = step;
+    }
+    const out = makeCanvas(targetW, targetH);
+    const ctx = out.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(current, 0, 0, targetW, targetH);
+    return out;
+  }
+
+  function renderCrop(img, verticalPos) {
     const scale = Math.max(OUT_W / img.naturalWidth, OUT_H / img.naturalHeight);
     const scaledW = Math.round(img.naturalWidth * scale);
     const scaledH = Math.round(img.naturalHeight * scale);
-
-    const scaled = document.createElement('canvas');
-    scaled.width = scaledW;
-    scaled.height = scaledH;
-    const sctx = scaled.getContext('2d');
-    sctx.imageSmoothingEnabled = true;
-    sctx.imageSmoothingQuality = 'high';
-    sctx.drawImage(img, 0, 0, scaledW, scaledH);
+    const scaled = resizeHighQuality(img, scaledW, scaledH);
 
     const offsetX = Math.round((scaledW - OUT_W) / 2);
     const offsetY = Math.round((scaledH - OUT_H) * verticalPos);
 
-    const out = document.createElement('canvas');
-    out.width = OUT_W;
-    out.height = OUT_H;
+    const out = makeCanvas(OUT_W, OUT_H);
     out.getContext('2d').drawImage(scaled, offsetX, offsetY, OUT_W, OUT_H, 0, 0, OUT_W, OUT_H);
-    return { canvas: out, scaledW, scaledH, offsetY };
+    const cropBottom = scaledH - OUT_H - offsetY;
+    return {
+      canvas: out,
+      info: `${img.naturalWidth}×${img.naturalHeight} → scaled ${scaledW}×${scaledH} → cropped top ${offsetY}px, bottom ${cropBottom}px → ${OUT_W}×${OUT_H}`,
+    };
+  }
+
+  function paintBackground(ctx, preset) {
+    const linear = ctx.createLinearGradient(0, 0, OUT_W, OUT_H);
+    preset.base.forEach((color, i) => linear.addColorStop(i / (preset.base.length - 1), color));
+    ctx.fillStyle = linear;
+    ctx.fillRect(0, 0, OUT_W, OUT_H);
+
+    const glow = (x, y, r, rgb) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${rgb},1)`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, OUT_W, OUT_H);
+    };
+    glow(0, 0, OUT_W * 0.5, preset.glowA);
+    glow(OUT_W, OUT_H, OUT_W * 0.6, preset.glowB);
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+
+  function renderMockup(img) {
+    const preset = BACKGROUNDS[bgSelect.value];
+    const sizeRatio = sizeInput.value / 100;
+    const radius = Number(radiusInput.value);
+    const shadowStrength = shadowInput.value / 100;
+
+    const scale = Math.min((OUT_W * sizeRatio) / img.naturalWidth, (OUT_H * sizeRatio) / img.naturalHeight);
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    const x = Math.round((OUT_W - w) / 2);
+    const y = Math.round((OUT_H - h) / 2);
+
+    const out = makeCanvas(OUT_W, OUT_H);
+    const ctx = out.getContext('2d');
+    paintBackground(ctx, preset);
+
+    if (shadowStrength > 0) {
+      const layers = [
+        { blur: 80, offsetY: 30, alpha: 0.45 },
+        { blur: 24, offsetY: 8, alpha: 0.25 },
+      ];
+      layers.forEach(({ blur, offsetY, alpha }) => {
+        ctx.save();
+        ctx.shadowColor = `rgba(20,0,40,${alpha * shadowStrength})`;
+        ctx.shadowBlur = blur;
+        ctx.shadowOffsetY = offsetY;
+        roundRectPath(ctx, x, y, w, h, radius);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
+    ctx.drawImage(resizeHighQuality(img, w, h), x, y);
+    ctx.restore();
+
+    return {
+      canvas: out,
+      info: `${img.naturalWidth}×${img.naturalHeight} → ${w}×${h} on ${OUT_W}×${OUT_H} (${bgSelect.value})`,
+    };
   }
 
   async function processFile(file) {
     const img = await loadImage(file);
     const baseName = file.name.replace(/\.[^.]+$/, '');
+    const itemMode = mode;
 
     const card = document.createElement('div');
     card.className = 'card';
@@ -96,23 +246,23 @@
       <strong></strong>
       <div class="meta"></div>
       <img alt="preview" />
-      <div class="row" style="margin-top:12px">
-        <label>Crop position: top <input type="range" min="0" max="100" value="50" /> bottom</label>
+      <div class="row">
+        <label class="crop-pos">Crop position: top <input type="range" min="0" max="100" value="50" /> bottom</label>
         <a class="btn" download>Download 1280×800 PNG</a>
       </div>`;
-    card.querySelector('strong').textContent = file.name;
+    card.querySelector('strong').textContent = `${file.name} · ${itemMode === 'mockup' ? 'mockup' : 'crop'}`;
     results.prepend(card);
 
     const meta = card.querySelector('.meta');
     const preview = card.querySelector('img');
-    const slider = card.querySelector('input');
+    const slider = card.querySelector('.crop-pos input');
     const link = card.querySelector('a');
     link.download = `${baseName}-1280x800.png`;
+    if (itemMode === 'mockup') card.querySelector('.crop-pos').remove();
 
     const update = () => {
-      const { canvas, scaledW, scaledH, offsetY } = render(img, slider.value / 100);
-      const cropBottom = scaledH - OUT_H - offsetY;
-      meta.textContent = `${img.naturalWidth}×${img.naturalHeight} → scaled ${scaledW}×${scaledH} → cropped top ${offsetY}px, bottom ${cropBottom}px → ${OUT_W}×${OUT_H}`;
+      const { canvas, info } = itemMode === 'mockup' ? renderMockup(img) : renderCrop(img, slider.value / 100);
+      meta.textContent = info;
       canvas.toBlob(blob => {
         if (link.href) URL.revokeObjectURL(link.href);
         const url = URL.createObjectURL(blob);
@@ -122,6 +272,7 @@
     };
 
     slider.addEventListener('input', update);
+    items.push({ mode: itemMode, update });
     update();
   }
 </script>
