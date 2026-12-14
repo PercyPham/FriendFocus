@@ -1,12 +1,15 @@
 import storage, { getCleanMode } from '@/common/storage';
 import {
   countHiddenItems,
+  preloadFeedData,
   setFeedCleaned,
   updateFriendFocus,
 } from './newsfeed_service';
 import {
+  findFeedPosts,
   findFeedsParent,
   findStoriesParent,
+  isRealPost,
   waitTillExists,
 } from './newsfeed_utils';
 import { FB_CHANGED_EVENT } from '@/common/constants';
@@ -21,7 +24,7 @@ import {
   resetVisitChoiceForSettingChange,
   resolveFeedPhase,
 } from './feed_session';
-import { retryFeedErrorIfShown } from './feed_error_retry';
+import { reloadIfFeedCrashed, retryFeedErrorIfShown } from './feed_error_retry';
 
 logger.info('Loaded: newsfeed/index.ts');
 
@@ -215,7 +218,13 @@ feedSession.subscribe((state, prev) => {
   if (state.phase !== prev.phase) applyPhase(state.phase);
 });
 
+// Touching the feed while Facebook is still building it can make the feed fail
+const SETTLE_POLL_MS = 250;
+const SETTLE_TIMEOUT_MS = 15000;
+let isPageSettled = false;
+
 async function orchestrateTasks() {
+  if (!isPageSettled) return;
   try {
     const isNewsfeedPage = isFbNewsfeedPage();
     const [isFriendFocus, cleanMode] = await Promise.all([
@@ -251,11 +260,27 @@ storage.onChange(storage.key.cleanMode, onSettingChange);
 
 document.addEventListener('visibilitychange', orchestrateTasks);
 
-if (document.readyState === 'complete') {
-  orchestrateTasks();
-} else {
-  window.addEventListener('load', orchestrateTasks);
-}
+preloadFeedData().catch((error) =>
+  logger.error('Error preloading feed data:', error)
+);
+
+const hasFirstPost = () => !!findFeedPosts()?.some(isRealPost);
+
+const waitForFirstPost = () => {
+  const startedAt = Date.now();
+  const poll = setInterval(() => {
+    reloadIfFeedCrashed();
+    const isTimedOut = Date.now() - startedAt > SETTLE_TIMEOUT_MS;
+    if (isFbNewsfeedPage() && !hasFirstPost() && !isTimedOut) return;
+
+    clearInterval(poll);
+    logger.debug(`page settled: firstPost=${hasFirstPost()}, timedOut=${isTimedOut}`);
+    isPageSettled = true;
+    orchestrateTasks();
+  }, SETTLE_POLL_MS);
+};
+
+waitForFirstPost();
 
 // Listen for URL changes
 // This is used to listen for URL changes by user action on browser and notify the content script
@@ -305,5 +330,6 @@ window.addEventListener('message', (event) => {
 setInterval(async () => {
   logger.debug(`periodic check`);
   await orchestrateTasks();
+  reloadIfFeedCrashed();
   if (feedSession.getState().phase === 'clean') retryFeedErrorIfShown();
 }, 3000);

@@ -135,6 +135,18 @@ storage.onChange(storage.key.groupListUpdatedAt, () => {
   delete profileDataCache[storage.key.groupList];
 });
 
+export const preloadFeedData = async () => {
+  const [isFollowingsEnabled, isGroupsEnabled] = await Promise.all([
+    storage.get(storage.key.isFollowingsEnabled),
+    storage.get(storage.key.isGroupsEnabled),
+  ]);
+  await Promise.all([
+    getProfileData(storage.key.friendList),
+    isFollowingsEnabled && getProfileData(storage.key.followingList),
+    isGroupsEnabled && getProfileData(storage.key.groupList),
+  ]);
+};
+
 const hideNewsfeedPosts = (
   feedPosts: Element[],
   friendSlugSet: Set<string>,

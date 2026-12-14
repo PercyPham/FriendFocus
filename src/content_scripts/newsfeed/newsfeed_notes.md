@@ -20,6 +20,10 @@
 
 ## Hiding and cleaning modes
 
+- On a full page load, nothing touches the feed until the first real post appears (`waitForFirstPost` in `index.ts`,
+  15s fallback). Friend/following/group lists are read during the wait (`preloadFeedData`).
+- Facebook itself sometimes fails the feed, even with the extension disabled. `reloadIfFeedCrashed` clicks the
+  full-feed "Reload page" button when Friend Focus is on, at most once per tab every 3 minutes (sessionStorage).
 - Hidden items are only **marked** (`friendfocus-not-allowed-post` / `friendfocus-not-allowed-story`); nothing is removed or styled inline.
   One injected `<style id="friendfocus-hide-style">` hides marked items while `<html data-friendfocus-clean>` is set.
   Show-all removes that flag; cleaning again sets it, so marked posts reappear/hide instantly and are never counted twice.
