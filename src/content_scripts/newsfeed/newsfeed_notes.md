@@ -20,8 +20,10 @@
 
 ## Hiding and cleaning modes
 
-- On a full page load, nothing touches the feed until the first real post appears (`waitForFirstPost` in `index.ts`,
-  15s fallback). Friend/following/group lists are read during the wait (`preloadFeedData`).
+- On a full page load, nothing touches the feed until the first post header appears (first `profile_name`
+  in `div[role="main"]`, checked by `waitForFirstPost` in `index.ts`: every 100ms, then every 1s after 15s). No timeout fallback: while
+  Facebook shows its error screen and no posts, no Friend Focus UI shows. It doesn't wait for the
+  feed container or like button: those render seconds later and delayed the Ask prompt. Friend/following/group lists are read during the wait (`preloadFeedData`).
 - Facebook itself sometimes fails the feed, even with the extension disabled. `reloadIfFeedCrashed` clicks the
   full-feed "Reload page" button when Friend Focus is on, at most once per tab every 3 minutes (sessionStorage).
 - Hidden items are only **marked** (`friendfocus-not-allowed-post` / `friendfocus-not-allowed-story`); nothing is removed or styled inline.

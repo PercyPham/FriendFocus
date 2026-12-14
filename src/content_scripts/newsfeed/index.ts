@@ -6,10 +6,8 @@ import {
   updateFriendFocus,
 } from './newsfeed_service';
 import {
-  findFeedPosts,
   findFeedsParent,
   findStoriesParent,
-  isRealPost,
   waitTillExists,
 } from './newsfeed_utils';
 import { FB_CHANGED_EVENT } from '@/common/constants';
@@ -219,8 +217,10 @@ feedSession.subscribe((state, prev) => {
 });
 
 // Touching the feed while Facebook is still building it can make the feed fail
-const SETTLE_POLL_MS = 250;
-const SETTLE_TIMEOUT_MS = 15000;
+// No timeout: while Facebook shows its error screen there is nothing to clean or ask about
+const SETTLE_FAST_POLL_MS = 100;
+const SETTLE_SLOW_POLL_MS = 1000;
+const SETTLE_FAST_PHASE_MS = 15000;
 let isPageSettled = false;
 
 async function orchestrateTasks() {
@@ -264,20 +264,24 @@ preloadFeedData().catch((error) =>
   logger.error('Error preloading feed data:', error)
 );
 
-const hasFirstPost = () => !!findFeedPosts()?.some(isRealPost);
+const hasFirstPost = () =>
+  !!document.querySelector('div[role="main"] div[data-ad-rendering-role="profile_name"]');
 
 const waitForFirstPost = () => {
   const startedAt = Date.now();
-  const poll = setInterval(() => {
+  const poll = () => {
     reloadIfFeedCrashed();
-    const isTimedOut = Date.now() - startedAt > SETTLE_TIMEOUT_MS;
-    if (isFbNewsfeedPage() && !hasFirstPost() && !isTimedOut) return;
+    if (isFbNewsfeedPage() && !hasFirstPost()) {
+      const isFastPhase = Date.now() - startedAt < SETTLE_FAST_PHASE_MS;
+      setTimeout(poll, isFastPhase ? SETTLE_FAST_POLL_MS : SETTLE_SLOW_POLL_MS);
+      return;
+    }
 
-    clearInterval(poll);
-    logger.debug(`page settled: firstPost=${hasFirstPost()}, timedOut=${isTimedOut}`);
+    logger.debug(`page settled: firstPost=${hasFirstPost()}`);
     isPageSettled = true;
     orchestrateTasks();
-  }, SETTLE_POLL_MS);
+  };
+  poll();
 };
 
 waitForFirstPost();
