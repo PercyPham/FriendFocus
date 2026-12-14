@@ -10,6 +10,11 @@
   - Text: `div[data-ad-rendering-role="story_message"]`
   - Like button: `div[data-ad-rendering-role="like_button"]`
 
+- Only feed items with both `profile_name` and `like_button` count as posts and can be hidden; anything else
+  (Facebook's "Something went wrong" card, memory/story cards, loading placeholders) is always left visible.
+- `feed_error_retry.ts` auto-clicks the "Try again" button on that error card (label match, 2s apart, max 5 in a row;
+  the count resets once the card is gone). The full-feed "Reload page" screen is not auto-clicked.
+
 - On This Day post (Memory post)
   - "See more Memories": `a[href^="/onthisday"]`
 

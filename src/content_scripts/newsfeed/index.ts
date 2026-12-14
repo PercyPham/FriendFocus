@@ -21,6 +21,7 @@ import {
   resetVisitChoiceForSettingChange,
   resolveFeedPhase,
 } from './feed_session';
+import { retryFeedErrorIfShown } from './feed_error_retry';
 
 logger.info('Loaded: newsfeed/index.ts');
 
@@ -148,6 +149,7 @@ async function startTask() {
 
 async function runCleaning() {
   if (feedSession.getState().phase !== 'clean') return;
+  retryFeedErrorIfShown();
   await updateFriendFocus();
   feedSession.setState({ hiddenCount: countHiddenItems() });
 }
@@ -302,5 +304,6 @@ window.addEventListener('message', (event) => {
 // periodic check every 3 seconds
 setInterval(async () => {
   logger.debug(`periodic check`);
-  orchestrateTasks();
+  await orchestrateTasks();
+  if (feedSession.getState().phase === 'clean') retryFeedErrorIfShown();
 }, 3000);

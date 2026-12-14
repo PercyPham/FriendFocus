@@ -112,18 +112,22 @@ export const findFeedPosts = () => {
   return feedPosts;
 };
 
+const findProfileName = (post: Element) =>
+  post.querySelector('div[data-ad-rendering-role="profile_name"]');
+
+const findLikeButton = (post: Element) =>
+  post.querySelector('div[data-ad-rendering-role="like_button"]');
+
+export const isRealPost = (post: Element) =>
+  !!findProfileName(post) && !!findLikeButton(post);
+
 const findAllHeaderAElements = (
   post: Element
 ): [boolean, HTMLAnchorElement[]] => {
-  const profileNameDiv = post.querySelector(
-    'div[data-ad-rendering-role="profile_name"]'
-  );
+  const profileNameDiv = findProfileName(post);
   if (!profileNameDiv) return [false, []];
 
-  const likeButton = post.querySelector(
-    'div[data-ad-rendering-role="like_button"]'
-  );
-
+  const likeButton = findLikeButton(post);
   if (!likeButton) return [false, []];
 
   let commonParent: Element | null = null;
@@ -254,10 +258,6 @@ export const isMemoryPost = (post: Element) => {
   const a = post.querySelector('a[href^="/onthisday"]');
   return !!a;
 };
-
-export const isPlaceholder = (post: Element) =>
-  !post.querySelector('a[href], video, img, svg') &&
-  !post.textContent?.trim();
 
 const POST_LINK_PATTERN =
   /\/(posts|videos|reel|permalink\.php|photo|photo\.php|watch)\b|story_fbid=|[?&]fbid=/;
