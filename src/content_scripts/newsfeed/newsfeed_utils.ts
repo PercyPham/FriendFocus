@@ -121,6 +121,9 @@ const findLikeButton = (post: Element) =>
 export const isRealPost = (post: Element) =>
   !!findProfileName(post) && !!findLikeButton(post);
 
+export const isReelsUnit = (post: Element) =>
+  !isRealPost(post) && !!post.querySelector('a[href*="/reel/"]');
+
 const findAllHeaderAElements = (
   post: Element
 ): [boolean, HTMLAnchorElement[]] => {

@@ -7,6 +7,7 @@ import {
   isGroupPost,
   isMemoryPost,
   isRealPost,
+  isReelsUnit,
   getPostKey,
 } from './newsfeed_utils';
 import { sendMessage } from '@/common/background_contract/client';
@@ -163,7 +164,8 @@ const hideNewsfeedPosts = (
     (isGroupsEnabled && isGroupPost(post, groupSlugSet, groupNameSet));
 
   const notAllowedPosts = feedPosts.filter(
-    (post) => isRealPost(post) && !isAllowedPost(post)
+    (post) =>
+      isReelsUnit(post) || (isRealPost(post) && !isAllowedPost(post))
   );
 
   const result = emptyResult();

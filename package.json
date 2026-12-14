@@ -2,7 +2,7 @@
   "name": "Friend Focus",
   "description": "A cleaner Facebook feed. You choose what you see — nothing else.",
   "type": "module",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
